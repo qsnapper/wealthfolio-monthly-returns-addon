@@ -52,10 +52,17 @@ export default function MonthlyReturnsPage({ ctx }: { ctx: AddonContext }) {
   // An account that was archived or deleted since the last visit falls back to the total.
   const selected = options.some((o) => o.value === accountId) || accounts.isLoading ? accountId : PORTFOLIO_ID;
 
-  const valuations = useValuationHistory(ctx, selected, settingsLoaded);
+  // A saved account is only asked for once the account list shows it still
+  // exists; a deleted one would fail and then switch to "All accounts".
+  const ready = settingsLoaded && (selected === PORTFOLIO_ID || !accounts.isLoading);
+  const valuations = useValuationHistory(ctx, selected, ready);
   useEffect(() => {
     if (valuations.error) ctx.api.logger.error(`Couldn't load valuations: ${String(valuations.error)}`);
   }, [ctx, valuations.error]);
+  useEffect(() => {
+    // The picker then offers only "All accounts".
+    if (accounts.error) ctx.api.logger.error(`Couldn't load accounts: ${String(accounts.error)}`);
+  }, [ctx, accounts.error]);
   const rows = useMemo(() => monthlyRows(toDayPoints(valuations.data ?? [])), [valuations.data]);
   const years = useMemo(() => byYear(rows), [rows]);
   // The amounts are in the base currency the valuations report, as in Wealthfolio itself.
@@ -73,7 +80,7 @@ export default function MonthlyReturnsPage({ ctx }: { ctx: AddonContext }) {
   );
 
   let content: ReactNode;
-  if (!settingsLoaded || valuations.isLoading) {
+  if (!ready || valuations.isLoading) {
     content = <LoadingCards />;
   } else if (valuations.isError) {
     content = (

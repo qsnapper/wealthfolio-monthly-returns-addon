@@ -71,6 +71,12 @@ changelog section.
   (`crates/portfolio-engine/src/measure.rs`): an `unavailable` value, an
   unknown flow source, negative values. One unpriced day read as zero once
   made a whole year show −100 %. `src/lib/monthly.test.ts` covers these cases.
+- **Deposits on unvalued days:** a deposit can land on a day Wealthfolio
+  couldn't value, even the last days of a month. The gain counts flows from
+  one valued day to the next (`gainFlow`), so it lands in the month whose value
+  first includes it; the Deposits view keeps the calendar month (`netFlow`).
+  Adding a month's calendar flows to its gain once showed −500 one month and
+  +500 the next.
 - **It isn't net worth:** these valuations leave out alternative assets and
   liabilities, so call it portfolio value.
 - **Gain or loss:** only deposits, withdrawals and transfers in or out of

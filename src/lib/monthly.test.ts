@@ -3,6 +3,9 @@ import { describe, test } from "node:test";
 import type { AccountValuation } from "@wealthfolio/addon-sdk";
 import {
   byYear,
+  extremes,
+  flowsShifted,
+  hasGaps,
   monthDeposits,
   monthlyRows,
   toDayPoints,
@@ -240,5 +243,125 @@ describe("net deposits", () => {
     close(monthDeposits(m["2025-01"]), 100);
     assert.equal(monthDeposits(m["2025-02"]), null);
     assert.equal(yearDeposits(Object.values(m)), null);
+  });
+});
+
+describe("deposits on days Wealthfolio couldn't value", () => {
+  test("a deposit after the month's last valued day counts in the next month's gain", () => {
+    const m = months([
+      day("2025-01-01", 100, { in: 100 }),
+      day("2025-01-30", 100),
+      day("2025-01-31", 0, { in: 500, status: "unavailable" }),
+      day("2025-02-01", 600),
+      day("2025-02-28", 600),
+    ]);
+    const jan = m["2025-01"];
+    const feb = m["2025-02"];
+    close(jan.gain, 0); // not -500
+    close(feb.gain, 0); // not +500
+    close(jan.gainFlow, 100);
+    close(feb.gainFlow, 500);
+    // The Deposits view still shows the deposit in the month it was made.
+    close(monthDeposits(jan), 600);
+    close(monthDeposits(feb), 0);
+    assert.ok(flowsShifted(jan) && flowsShifted(feb));
+    assert.ok(hasGaps(jan) && hasGaps(feb));
+    close(yearGain(Object.values(m)), 0);
+  });
+
+  test("a deposit in a month with no valued day counts in the next valued month", () => {
+    const m = months([
+      day("2025-01-01", 100, { in: 100 }),
+      day("2025-01-31", 100),
+      day("2025-02-15", 0, { in: 500, status: "unavailable" }),
+      day("2025-03-31", 620),
+    ]);
+    assert.equal(m["2025-02"].gain, null);
+    close(m["2025-02"].netFlow, 500);
+    close(m["2025-03"].open, 100);
+    close(m["2025-03"].gainFlow, 500);
+    close(m["2025-03"].gain, 20); // not 520
+  });
+
+  test("a deposit of unknown size on an unvalued day leaves the next valued month's gain unknown", () => {
+    const m = months([
+      day("2025-01-01", 100, { in: 100 }),
+      day("2025-01-31", 100),
+      day("2025-02-15", 0, { source: "UNKNOWN", status: "unavailable" }),
+      day("2025-03-31", 900),
+    ]);
+    assert.equal(m["2025-02"].flowUnknown, true);
+    assert.equal(m["2025-03"].flowUnknown, false);
+    assert.equal(m["2025-03"].gainFlowUnknown, true);
+    assert.equal(m["2025-03"].gain, null);
+    assert.equal(m["2025-03"].twr, null);
+    assert.ok(hasGaps(m["2025-03"]));
+  });
+
+  test("a deposit of unknown size after the last valued day leaves that month's gain known", () => {
+    const m = months([
+      day("2025-01-01", 100, { in: 100 }),
+      day("2025-01-30", 110),
+      day("2025-01-31", 0, { source: "UNKNOWN", status: "unavailable" }),
+      day("2025-02-28", 900),
+    ]);
+    close(m["2025-01"].gain, 10);
+    assert.equal(monthDeposits(m["2025-01"]), null); // but its deposits aren't
+    assert.equal(m["2025-02"].gain, null);
+  });
+
+  test("a deposit on New Year's Eve with no value counts in the new year's gain", () => {
+    const rows = monthlyRows(
+      toDayPoints([
+        day("2024-12-01", 100, { in: 100 }),
+        day("2024-12-30", 110),
+        day("2024-12-31", 0, { in: 1000, status: "unavailable" }),
+        day("2025-01-31", 1120),
+      ]),
+      TODAY,
+    );
+    const [y2025, y2024] = byYear(rows).map((y) => y.months.filter((r): r is MonthRow => r != null));
+    close(yearGain(y2024), 10);
+    close(yearGain(y2025), 10);
+    close(yearDeposits(y2024), 1100);
+  });
+
+  test("value appearing after a gap with no deposit is untracked, not gain", () => {
+    const m = months([
+      day("2025-01-01", 0),
+      day("2025-01-02", 0, { status: "unavailable" }),
+      day("2025-01-03", 500),
+      day("2025-01-31", 550),
+    ]);
+    const jan = m["2025-01"];
+    close(jan.untracked, 500);
+    close(jan.gain, 50); // not 550
+  });
+
+  test("a deposit on the unvalued day before the first value isn't untracked", () => {
+    const m = months([
+      day("2025-01-01", 0),
+      day("2025-01-02", 0, { in: 500, status: "unavailable" }),
+      day("2025-01-03", 500),
+      day("2025-01-31", 550),
+    ]);
+    const jan = m["2025-01"];
+    close(jan.untracked, 0);
+    close(jan.gain, 50);
+    assert.equal(flowsShifted(jan), false); // all in the same month
+  });
+});
+
+describe("best and worst month", () => {
+  test("are the highest and lowest value", () => {
+    assert.deepEqual(extremes([0.01, -0.02, 0.03]), { best: 0.03, worst: -0.02 });
+  });
+
+  test("aren't marked when every month is the same", () => {
+    assert.equal(extremes([0, 0, 0, 0]), null);
+  });
+
+  test("aren't marked with too few months to compare", () => {
+    assert.equal(extremes([0.01, 0.02]), null);
   });
 });

@@ -31,7 +31,7 @@ worth, which also counts alternative assets and liabilities.
 2. In Wealthfolio, go to **Settings → Add-ons → Install from file** and pick the
    zip.
 3. Review the permissions and approve.
-4. **Monthly** appears in the sidebar.
+4. **Monthly Returns** appears in the sidebar.
 
 Requires Wealthfolio 3.12 or newer.
 

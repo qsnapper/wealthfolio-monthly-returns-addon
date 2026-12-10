@@ -8,11 +8,14 @@ import { QueryKeys, type Account, type AccountValuation, type AddonContext } fro
  */
 export const PORTFOLIO_ID = "all";
 
+// No staleTime: the add-on's query cache is its own, so Wealthfolio's updates
+// (new activities, Recalculate History) never reach it. Cached data shows at
+// once and is refreshed each time the page opens.
+
 export function useAccounts(ctx: AddonContext) {
   return useQuery<Account[]>({
     queryKey: [QueryKeys.ACCOUNTS],
     queryFn: async () => (await ctx.api.accounts.getAll()) ?? [],
-    staleTime: 10 * 60 * 1000,
   });
 }
 
@@ -22,6 +25,5 @@ export function useValuationHistory(ctx: AddonContext, accountId: string, enable
     queryKey: QueryKeys.valuationHistory(accountId),
     queryFn: async () =>
       (await ctx.api.portfolio.getHistoricalValuations(accountId === PORTFOLIO_ID ? undefined : accountId)) ?? [],
-    staleTime: 5 * 60 * 1000,
   });
 }

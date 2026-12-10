@@ -5,6 +5,38 @@ All notable changes to Monthly Returns are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.2] - 2026-12-10
+
+### Fixed
+
+- A deposit or withdrawal on a day Wealthfolio couldn't value no longer shows
+  as a loss in one month and a gain in the next. The gain now counts it in the
+  month whose value first includes it, and the month's tooltip says so. The
+  Deposits view still shows it in the month it was made.
+- Value that appears after a day Wealthfolio couldn't value, with no recorded
+  deposit, is no longer counted as gain.
+- A deposit of unknown size in a month with no valued days now leaves the next
+  month's gain unknown instead of counting it as gain.
+- The tooltip shows "–" for net deposits when a deposit's size is unknown,
+  matching the Deposits view.
+- No month is highlighted as best or worst when every month is the same, such
+  as a cash account at 0.0 %.
+- The note under the Returns table only shows when the table has a "–" to
+  explain.
+- The Value view's description no longer says "green" and "red", which was
+  wrong for other gain and loss colour settings.
+- Short amounts keep the minus in front of the currency symbol on
+  right-to-left pages and in regions with their own minus sign, and follow
+  the formatting region set for the currency.
+- Secondary text in the tooltips is easier to read.
+- The page refreshes its data each time it opens, so changes made in
+  Wealthfolio (new activities, Recalculate History) show up straight away.
+- A saved account that has since been deleted no longer sends a failing
+  request before the page falls back to "All accounts".
+- Picking an account right as the page opens can no longer be undone by the
+  saved choice loading late.
+- The README names the sidebar entry correctly: **Monthly Returns**.
+
 ## [1.1.1] - 2026-11-07
 
 ### Fixed
@@ -43,6 +75,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   remembered between visits.
 - Follows Wealthfolio's privacy mode, number format and gain/loss colours.
 
+[1.1.2]: https://github.com/qsnapper/wealthfolio-monthly-returns-addon/releases/tag/v1.1.2
 [1.1.1]: https://github.com/qsnapper/wealthfolio-monthly-returns-addon/releases/tag/v1.1.1
 [1.1.0]: https://github.com/qsnapper/wealthfolio-monthly-returns-addon/releases/tag/v1.1.0
 [1.0.0]: https://github.com/qsnapper/wealthfolio-monthly-returns-addon/releases/tag/v1.0.0

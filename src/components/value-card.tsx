@@ -44,7 +44,7 @@ export function ValueCard({ years, currency, isHidden, mode, onModeChange, scope
     }
   > = {
     value: {
-      description: `What the ${subject} was worth at the end of each month: green when higher than the month before, red when lower.`,
+      description: `What the ${subject} was worth at the end of each month, in your gain colour when higher than the month before and your loss colour when lower.`,
       totalLabel: "Year end",
       totalHint: "Value at the end of the year, or the latest value for the current year",
       format: f.short,

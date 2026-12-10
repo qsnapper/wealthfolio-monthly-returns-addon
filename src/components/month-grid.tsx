@@ -11,7 +11,7 @@ import {
   cn,
 } from "@wealthfolio/ui";
 import type { ReactNode } from "react";
-import type { MonthRow } from "../lib/monthly";
+import { extremes, type MonthRow } from "../lib/monthly";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** Twelve months take 84 % of the table; the year and full-year columns share the rest. */
@@ -49,9 +49,9 @@ export function MonthGrid({
   const values = years.flatMap((y) =>
     y.months.flatMap((m) => (m ? [cell(m).value] : [])).filter((v): v is number => v != null),
   );
-  const showExtremes = highlightExtremes && values.length > 2;
-  const best = showExtremes ? Math.max(...values) : null;
-  const worst = showExtremes ? Math.min(...values) : null;
+  const marks = highlightExtremes ? extremes(values) : null;
+  const best = marks?.best ?? null;
+  const worst = marks?.worst ?? null;
 
   const hasPartial = years.some((y) => y.months.some((m) => m?.partial));
 

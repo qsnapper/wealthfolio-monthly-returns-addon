@@ -5,10 +5,14 @@
  * Everything is in the base currency. For each month we keep:
  *  - open / close: value at the previous month end and at this month end,
  *  - netFlow: deposits minus withdrawals during the month,
+ *  - gainFlow: the deposits the gain is measured against, made between the
+ *    previous month's last valued day and this month's. Usually netFlow, but
+ *    a deposit on a day Wealthfolio couldn't value counts in the month whose
+ *    value first includes it,
  *  - untracked: value that appeared with no recorded deposit (for example a
  *    holdings-only account starting from nothing). It is kept out of the gain
  *    instead of being counted as one,
- *  - gain: gain or loss from investing (close - open - netFlow - untracked):
+ *  - gain: gain or loss from investing (close - open - gainFlow - untracked):
  *    price changes, dividends, interest, fees and currency moves,
  *  - twr: time-weighted return, chained day by day, so the timing of
  *    deposits doesn't move it.
@@ -53,14 +57,24 @@ export interface MonthRow {
   lastDate: string | null;
   open: number | null; // null for the very first month
   close: number | null; // null when no day in the month could be valued
+  /** Net deposits in the calendar month. */
   netFlow: number;
+  /**
+   * Net deposits the gain is measured against: those since the previous
+   * month's last valued day, up to this month's. Differs from netFlow only
+   * when a deposit fell on a day Wealthfolio couldn't value.
+   */
+  gainFlow: number;
   untracked: number;
-  gain: number | null; // null when a deposit or withdrawal amount is unknown
+  /** null when the month has no value or a deposit the gain spans is of unknown size. */
+  gain: number | null;
   twr: number | null; // null when no day could be measured or a day was left out
   /** Days left out of the return because Wealthfolio couldn't vouch for them. */
   excludedDays: number;
   /** A deposit or withdrawal of unknown size happened this month. */
   flowUnknown: boolean;
+  /** A deposit or withdrawal of unknown size falls in the stretch the gain covers. */
+  gainFlowUnknown: boolean;
   partial: boolean; // the current, unfinished month
 }
 
@@ -90,13 +104,18 @@ export function monthlyRows(points: DayPoint[], today = new Date()): MonthRow[] 
   let current: MonthRow | null = null;
   let growth = 1;
   let measured = false;
+  // Flows since the last valued day. They join the next valued day, even in a
+  // later month, because that is the first value that can include them.
+  let pendingIn = 0;
+  let pendingOut = 0;
+  let pendingUnknown = false;
 
   const finish = () => {
     if (!current) return;
     current.gain =
-      current.flowUnknown || current.close == null
+      current.gainFlowUnknown || current.close == null
         ? null
-        : current.close - (current.open ?? 0) - current.netFlow - current.untracked;
+        : current.close - (current.open ?? 0) - current.gainFlow - current.untracked;
     current.twr = current.excludedDays > 0 || !measured ? null : growth - 1;
     rows.push(current);
     if (current.close != null) prevClose = current.close;
@@ -114,11 +133,13 @@ export function monthlyRows(points: DayPoint[], today = new Date()): MonthRow[] 
         open: prevClose,
         close: null,
         netFlow: 0,
+        gainFlow: 0,
         untracked: 0,
         gain: null,
         twr: null,
         excludedDays: 0,
         flowUnknown: false,
+        gainFlowUnknown: false,
         partial: month === thisMonth,
       };
       growth = 1;
@@ -127,6 +148,9 @@ export function monthlyRows(points: DayPoint[], today = new Date()): MonthRow[] 
 
     current.netFlow += p.inflow - p.outflow;
     if (!p.flowKnown) current.flowUnknown = true;
+    pendingIn += p.inflow;
+    pendingOut += p.outflow;
+    if (!p.flowKnown) pendingUnknown = true;
 
     if (p.value == null) {
       // No value: leave the day out and don't trust the step after it either.
@@ -135,18 +159,32 @@ export function monthlyRows(points: DayPoint[], today = new Date()): MonthRow[] 
       continue;
     }
 
-    const value = p.value;
-    const denominator = prevValue + p.inflow;
-    const change = value + p.outflow - prevValue - p.inflow;
+    // Everything that moved since the last valued day, today included.
+    const inflow = pendingIn;
+    const outflow = pendingOut;
+    const flowKnown = !pendingUnknown;
+    current.gainFlow += inflow - outflow;
+    if (!flowKnown) current.gainFlowUnknown = true;
+    pendingIn = 0;
+    pendingOut = 0;
+    pendingUnknown = false;
 
-    if (!p.flowKnown || afterGap) {
+    const value = p.value;
+    const denominator = prevValue + inflow;
+    const change = value + outflow - prevValue - inflow;
+
+    if (!flowKnown) {
       current.excludedDays += 1;
     } else if (value < 0 || prevValue < 0) {
       // A negative value before the chain starts is skipped; afterwards it's left out.
       if (chainStarted) current.excludedDays += 1;
     } else if (denominator < MIN_RETURN_BASE) {
-      // Nothing to measure against: value appearing here wasn't deposited.
+      // Nothing to measure against: value appearing here wasn't deposited,
+      // whether or not days Wealthfolio couldn't value came before it.
       current.untracked += change;
+    } else if (afterGap) {
+      // The step out of a gap spans days with no value, so it isn't a daily return.
+      current.excludedDays += 1;
     } else {
       const step = change / denominator;
       if (Number.isFinite(step)) {
@@ -220,9 +258,29 @@ export function yearEnd(rows: MonthRow[]): number | null {
   return null;
 }
 
-/** Months whose numbers are incomplete, to explain in the UI. */
+/**
+ * The month's gain counts a different set of deposits than its calendar month
+ * holds, because some fell on days Wealthfolio couldn't value.
+ */
+export function flowsShifted(row: MonthRow): boolean {
+  return !row.flowUnknown && !row.gainFlowUnknown && Math.abs(row.gainFlow - row.netFlow) > 0.005;
+}
+
+/** Months whose numbers are incomplete or need a word of explanation in the UI. */
 export function hasGaps(row: MonthRow): boolean {
-  return row.excludedDays > 0 || row.flowUnknown;
+  return row.excludedDays > 0 || row.flowUnknown || row.gainFlowUnknown || flowsShifted(row);
+}
+
+/**
+ * The best and worst value in a table, to highlight. Nothing when there are
+ * too few values to compare, or when they're all the same, since then no
+ * month stands out.
+ */
+export function extremes(values: number[]): { best: number; worst: number } | null {
+  if (values.length <= 2) return null;
+  const best = Math.max(...values);
+  const worst = Math.min(...values);
+  return best - worst > 1e-9 ? { best, worst } : null;
 }
 
 export function change(close: number | null, open: number | null): number | null {

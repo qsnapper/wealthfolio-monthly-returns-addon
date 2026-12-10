@@ -1,5 +1,5 @@
 import { AnimatedToggleGroup, Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@wealthfolio/ui";
-import { hasGaps, yearGain, yearReturn, type MonthRow } from "../lib/monthly";
+import { yearGain, yearReturn, type MonthRow } from "../lib/monthly";
 import { MonthDetails, useFormatters } from "./month-details";
 import { MonthGrid } from "./month-grid";
 
@@ -18,7 +18,11 @@ interface Props {
 export function MonthlyReturnsCard({ years, currency, isHidden, mode, onModeChange }: Props) {
   const f = useFormatters(currency, isHidden);
   const inPercent = mode === "percent";
-  const anyGaps = years.some((y) => y.months.some((m) => m != null && hasGaps(m)));
+  // Only when this view shows a "–" for it: a month with a day left out has no
+  // return, but its gain can still be known.
+  const anyGaps = years.some((y) =>
+    y.months.some((m) => m != null && (inPercent ? m.excludedDays > 0 : m.gain == null)),
+  );
   const modeItems = [
     { value: "percent" as const, label: "Return %" },
     { value: "amount" as const, label: `Return ${f.symbol}` },
@@ -65,7 +69,7 @@ export function MonthlyReturnsCard({ years, currency, isHidden, mode, onModeChan
         {anyGaps && (
           <p className="text-muted-foreground mt-1 text-xs">
             A – means Wealthfolio's data can't support that number, for example holdings it couldn't value or a
-            deposit of unknown size. Hover the month to see why; a year with such a month has no full-year return.
+            deposit of unknown size. Hover the month to see why; a year with such a month has no full-year {inPercent ? "return" : "total"}.
           </p>
         )}
       </CardContent>

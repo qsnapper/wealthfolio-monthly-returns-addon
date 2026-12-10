@@ -1,5 +1,5 @@
 import type { AddonContext } from "@wealthfolio/addon-sdk";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
  * A small piece of UI state (a selected tab, an account) remembered between
@@ -15,13 +15,16 @@ export function useStoredState<T extends string>(
 ): [T, (value: T) => void, boolean] {
   const [value, setValue] = useState<T>(initial);
   const [loaded, setLoaded] = useState(false);
+  // Set once the user picks something, so a stored value that arrives later
+  // doesn't overwrite their choice.
+  const changed = useRef(false);
 
   useEffect(() => {
     let active = true;
     ctx.api.storage
       .get(key)
       .then((stored) => {
-        if (active && stored != null && isValid(stored)) setValue(stored);
+        if (active && !changed.current && stored != null && isValid(stored)) setValue(stored);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -35,6 +38,7 @@ export function useStoredState<T extends string>(
 
   const update = useCallback(
     (next: T) => {
+      changed.current = true;
       setValue(next);
       ctx.api.storage.set(key, next).catch(() => undefined);
     },
