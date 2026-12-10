@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { QueryKeys, type Account, type AccountValuation, type AddonContext } from "@wealthfolio/addon-sdk";
 
 /**
- * Picker value for "All accounts". It is never sent to Wealthfolio: since 3.12
+ * Picker value for "All Accounts". It is never sent to Wealthfolio: since 3.12
  * the whole portfolio is asked for by leaving the account id out (the old
  * "TOTAL" id is treated as an unknown account and fails).
  */

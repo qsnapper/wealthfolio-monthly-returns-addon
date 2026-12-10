@@ -18,10 +18,10 @@ portfolio value month by month, one year per row.
   (deposits and withdrawals included), or your net deposits for each month.
 
 Hover a month to see its start and end value, net deposits, gain or loss and
-return. Pick "All accounts" or a single account at the top right. Amounts follow
+return. Pick "All Accounts" or a single account at the top right. Amounts follow
 Wealthfolio's privacy mode, number format and gain/loss colours.
 
-"All accounts" covers your investment accounts. It is not Wealthfolio's net
+"All Accounts" covers your investment accounts. It is not Wealthfolio's net
 worth, which also counts alternative assets and liabilities.
 
 ## Install

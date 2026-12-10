@@ -12,11 +12,11 @@ import {
   Page,
   PageContent,
   PageHeader,
-  ResponsiveSelect,
   Skeleton,
   useBalancePrivacy,
 } from "@wealthfolio/ui";
 import { useEffect, useMemo, type ReactNode } from "react";
+import { AccountPicker } from "../components/account-picker";
 import { MonthlyReturnsCard, RETURN_MODES, type ReturnMode } from "../components/monthly-returns-card";
 import { VALUE_MODES, ValueCard, type ValueMode } from "../components/value-card";
 import { PORTFOLIO_ID, useAccounts, useValuationHistory } from "../hooks/use-data";
@@ -39,18 +39,16 @@ export default function MonthlyReturnsPage({ ctx }: { ctx: AddonContext }) {
   const settingsLoaded = accountLoaded && returnLoaded && valueLoaded;
 
   const accounts = useAccounts(ctx);
-  const options = useMemo(
-    () => [
-      { value: PORTFOLIO_ID, label: "All accounts" },
-      ...(accounts.data ?? [])
-        .filter((a) => a.isActive && !a.isArchived)
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((a) => ({ value: a.id, label: a.name })),
-    ],
+  // The accounts Wealthfolio's own picker lists: closed ones too, archived ones not.
+  const accountList = useMemo(
+    () => (accounts.data ?? []).filter((a) => !a.isArchived).sort((a, b) => a.name.localeCompare(b.name)),
     [accounts.data],
   );
   // An account that was archived or deleted since the last visit falls back to the total.
-  const selected = options.some((o) => o.value === accountId) || accounts.isLoading ? accountId : PORTFOLIO_ID;
+  const selected =
+    accountId === PORTFOLIO_ID || accounts.isLoading || accountList.some((a) => a.id === accountId)
+      ? accountId
+      : PORTFOLIO_ID;
 
   // A saved account is only asked for once the account list shows it still
   // exists; a deleted one would fail and then switch to "All accounts".
@@ -68,16 +66,7 @@ export default function MonthlyReturnsPage({ ctx }: { ctx: AddonContext }) {
   // The amounts are in the base currency the valuations report, as in Wealthfolio itself.
   const currency = valuations.data?.[0]?.baseCurrency;
 
-  const actions = (
-    <ResponsiveSelect
-      aria-label="Account"
-      value={selected}
-      onValueChange={setAccountId}
-      options={options}
-      sheetTitle="Account"
-      triggerClassName="w-50"
-    />
-  );
+  const actions = <AccountPicker value={selected} onChange={setAccountId} accounts={accountList} />;
 
   let content: ReactNode;
   if (!ready || valuations.isLoading) {

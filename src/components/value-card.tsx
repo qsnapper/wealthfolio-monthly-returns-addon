@@ -12,7 +12,7 @@ interface Props {
   isHidden: boolean;
   mode: ValueMode;
   onModeChange: (mode: ValueMode) => void;
-  /** Whole portfolio ("All accounts") or a single account. */
+  /** Whole portfolio ("All Accounts") or a single account. */
   scope: "portfolio" | "account";
 }
 

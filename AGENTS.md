@@ -62,6 +62,20 @@ changelog section.
   for example `official/investment-fees-tracker-addon`. This repo's build setup
   follows it.
 
+## Waiting on Wealthfolio
+
+- **Portfolios in the account picker.** Wealthfolio's own picker (Holdings,
+  Insights) lists the Portfolios made in Settings above the accounts; ours
+  can't yet. As of Wealthfolio 3.13.1 the add-on SDK has no way to list
+  portfolios or their accounts, and `getHistoricalValuations()` takes only an
+  account id. Wealthfolio's main branch already accepts an `AccountScope`
+  (`{ type: "portfolio", portfolioId }`) there, unreleased. Once a release has
+  both that and a read-only list of portfolios, add a "Portfolios" group to
+  `src/components/account-picker.tsx` the way Wealthfolio's
+  `account-filter-selector.tsx` does (folder icon tile), and ask for the
+  portfolio scope. Check each release's `packages/addon-sdk/CHANGELOG.md`;
+  no feature request has been sent upstream.
+
 ## Things that caught us out
 
 - **All accounts:** call `getHistoricalValuations()` without an account id. That
