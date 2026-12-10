@@ -51,7 +51,11 @@ export function MonthDetails({ row, currency, isHidden }: { row: MonthRow; curre
           <span className="tabular-nums">{value}</span>
         </div>
       ))}
-      {hasGaps(row) && <div className="text-background/70 pt-1">{gapNote(row)}</div>}
+      {hasGaps(row) && (
+        <div className="text-background/70 pt-1">
+          {gapNote(row, (d) => formatCalendarDate(d, { dateStyle: "medium" }))}
+        </div>
+      )}
       {row.lastDate && (
         <div className="text-background/70 pt-1">
           End value from {formatCalendarDate(row.lastDate, { dateStyle: "medium" })}
@@ -62,8 +66,18 @@ export function MonthDetails({ row, currency, isHidden }: { row: MonthRow; curre
 }
 
 /** Why a month's numbers are missing or don't add up, in plain words. */
-function gapNote(row: MonthRow): string {
+function gapNote(row: MonthRow, date: (isoDate: string) => string): string {
   const parts: string[] = [];
+  if (row.staleSince) {
+    parts.push(
+      `Wealthfolio has no newer prices than ${date(row.staleSince)} for this month end, so its gain and return can't be worked out.`,
+    );
+  }
+  if (row.openStaleSince) {
+    parts.push(
+      `The month starts from a value with prices from ${date(row.openStaleSince)}, so its gain and return can't be worked out.`,
+    );
+  }
   if (row.excludedDays > 0) {
     const days = row.excludedDays === 1 ? "1 day" : `${row.excludedDays} days`;
     parts.push(`${days} left out of the return: Wealthfolio couldn't value the holdings or doesn't know a deposit's size.`);

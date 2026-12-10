@@ -26,11 +26,23 @@
  * Wealthfolio can't vouch for (holdings it couldn't price, a deposit of
  * unknown size, a negative value) is left out of the return, never guessed,
  * and the month says how many days were left out.
+ *
+ * Wealthfolio carries a price forward when it has no newer one and still
+ * calls the value complete. A month that ends on such a value, or starts
+ * from one, has no gain or return: its movement belongs to the months the
+ * missing prices would have covered.
  */
 import type { AccountValuation } from "@wealthfolio/addon-sdk";
 
 /** Below this base a daily return means nothing (an empty or dust account). */
 const MIN_RETURN_BASE = 1;
+
+/**
+ * Investments whose value hasn't moved for more than this many weekdays have
+ * an out-of-date price. Long enough for market holidays (Easter, Christmas),
+ * short enough to catch a month priced once.
+ */
+const STALE_WEEKDAYS = 5;
 
 /** Flow sources Wealthfolio itself treats as unusable for returns. */
 const UNKNOWN_FLOW_SOURCES: ReadonlySet<string> = new Set([
@@ -47,6 +59,8 @@ export interface DayPoint {
   outflow: number;
   /** false when Wealthfolio doesn't know how much moved in or out that day. */
   flowKnown: boolean;
+  /** Value of the investments, without cash; null when not reported. */
+  investment: number | null;
 }
 
 export interface MonthRow {
@@ -75,6 +89,13 @@ export interface MonthRow {
   flowUnknown: boolean;
   /** A deposit or withdrawal of unknown size falls in the stretch the gain covers. */
   gainFlowUnknown: boolean;
+  /**
+   * The month-end value uses prices Wealthfolio last updated on this date,
+   * more than a week before; null when they're current.
+   */
+  staleSince: string | null;
+  /** The same for the value the month starts from (the previous month end). */
+  openStaleSince: string | null;
   partial: boolean; // the current, unfinished month
 }
 
@@ -90,6 +111,7 @@ export function toDayPoints(valuations: AccountValuation[]): DayPoint[] {
         inflow: finite(v.externalInflowBase),
         outflow: finite(v.externalOutflowBase),
         flowKnown: !UNKNOWN_FLOW_SOURCES.has(v.externalFlowSource),
+        investment: valued ? finiteOrNull(v.investmentMarketValueBase) : null,
       };
     });
 }
@@ -99,6 +121,10 @@ export function monthlyRows(points: DayPoint[], today = new Date()): MonthRow[] 
   const rows: MonthRow[] = [];
   let prevValue = 0; // last known value; 0 before the first one
   let prevClose: number | null = null;
+  let prevStaleSince: string | null = null;
+  // Last day the investments' value moved: a new price or a trade.
+  let lastPriceChange: string | null = null;
+  let prevInvestment: number | null = null;
   let afterGap = false; // the previous day couldn't be valued
   let chainStarted = false;
   let current: MonthRow | null = null;
@@ -112,13 +138,20 @@ export function monthlyRows(points: DayPoint[], today = new Date()): MonthRow[] 
 
   const finish = () => {
     if (!current) return;
+    if (current.lastDate && lastPriceChange && weekdaysBetween(lastPriceChange, current.lastDate) > STALE_WEEKDAYS) {
+      current.staleSince = lastPriceChange;
+    }
+    const oldPrices = priceGap(current);
     current.gain =
-      current.gainFlowUnknown || current.close == null
+      current.gainFlowUnknown || current.close == null || oldPrices
         ? null
         : current.close - (current.open ?? 0) - current.gainFlow - current.untracked;
-    current.twr = current.excludedDays > 0 || !measured ? null : growth - 1;
+    current.twr = current.excludedDays > 0 || !measured || oldPrices ? null : growth - 1;
     rows.push(current);
-    if (current.close != null) prevClose = current.close;
+    if (current.close != null) {
+      prevClose = current.close;
+      prevStaleSince = current.staleSince;
+    }
   };
 
   for (const p of points) {
@@ -140,6 +173,8 @@ export function monthlyRows(points: DayPoint[], today = new Date()): MonthRow[] 
         excludedDays: 0,
         flowUnknown: false,
         gainFlowUnknown: false,
+        staleSince: null,
+        openStaleSince: prevStaleSince,
         partial: month === thisMonth,
       };
       growth = 1;
@@ -196,6 +231,13 @@ export function monthlyRows(points: DayPoint[], today = new Date()): MonthRow[] 
       }
     }
 
+    // Nothing invested, or no figure for it, means no price to go out of date.
+    const investment = p.investment;
+    if (investment == null || investment <= 0 || prevInvestment == null || Math.abs(investment - prevInvestment) > 0.005) {
+      lastPriceChange = p.date;
+    }
+    prevInvestment = investment;
+
     afterGap = false;
     current.close = value;
     current.lastDate = p.date;
@@ -223,7 +265,7 @@ export function byYear(rows: MonthRow[]): { year: number; months: (MonthRow | nu
  * makes the whole year unknown, as it does in Wealthfolio.
  */
 export function yearReturn(rows: MonthRow[]): number | null {
-  if (rows.some((r) => r.excludedDays > 0)) return null;
+  if (rows.some((r) => r.excludedDays > 0 || priceGap(r))) return null;
   const xs = rows.map((r) => r.twr).filter((r): r is number => r != null);
   return xs.length ? xs.reduce((acc, r) => acc * (1 + r), 1) - 1 : null;
 }
@@ -266,9 +308,14 @@ export function flowsShifted(row: MonthRow): boolean {
   return !row.flowUnknown && !row.gainFlowUnknown && Math.abs(row.gainFlow - row.netFlow) > 0.005;
 }
 
+/** The month starts or ends on a value whose prices are out of date. */
+export function priceGap(row: MonthRow): boolean {
+  return row.staleSince != null || row.openStaleSince != null;
+}
+
 /** Months whose numbers are incomplete or need a word of explanation in the UI. */
 export function hasGaps(row: MonthRow): boolean {
-  return row.excludedDays > 0 || row.flowUnknown || row.gainFlowUnknown || flowsShifted(row);
+  return row.excludedDays > 0 || row.flowUnknown || row.gainFlowUnknown || flowsShifted(row) || priceGap(row);
 }
 
 /**
@@ -289,6 +336,23 @@ export function change(close: number | null, open: number | null): number | null
 
 function finite(n: number | null | undefined): number {
   return typeof n === "number" && Number.isFinite(n) ? n : 0;
+}
+
+function finiteOrNull(n: number | null | undefined): number | null {
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+}
+
+/** Weekdays after `from`, up to and including `to` (YYYY-MM-DD). */
+export function weekdaysBetween(from: string, to: string): number {
+  const day = 86_400_000;
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`);
+  let count = 0;
+  for (let t = start + day; t <= end; t += day) {
+    const dow = new Date(t).getUTCDay();
+    if (dow !== 0 && dow !== 6) count++;
+  }
+  return count;
 }
 
 function isoMonth(d: Date): string {

@@ -67,6 +67,12 @@ in your base currency:
   unknown size, a negative value) are left out, as Wealthfolio's own
   performance page does. That month's return shows "–", and hovering it says
   why. A year with such a month has no full-year return.
+- When Wealthfolio has no new price it keeps using the last one, so a month
+  can end on a price from weeks before. If the investments' value hasn't moved
+  for more than five weekdays before a month end, that month and the next
+  (which starts from it) show "–" for returns and changes, rather than 0 one
+  month and the whole move the next. This can't spot an out-of-date price in
+  an account whose other holdings are priced daily.
 - *Full year*: the months' returns chained, or their gains and losses added up.
   *Year end*: the last value of the year (the latest one for the current year).
 
@@ -107,7 +113,7 @@ publishes a GitHub release with that version's changelog notes.
 
 ## Licence
 
-[MIT](LICENSE) © qsnapper
+[MIT](LICENSE) © Quintus Snapper
 
 Monthly Returns is an independent add-on. It is not made, endorsed or supported
 by Wealthfolio.

@@ -5,6 +5,20 @@ All notable changes to Monthly Returns are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.4] - 2026-12-10
+
+### Fixed
+
+- A month that ends on prices Wealthfolio hadn't updated for over a week, or
+  starts from one, now shows "–" for its return, gain and change instead of
+  0 one month and the whole move in a later one. Hovering the month gives the
+  date of the prices. This happens with funds priced by hand, for example
+  only on purchase dates.
+
+### Changed
+
+- The author is shown as Quintus Snapper.
+
 ## [1.1.3] - 2026-12-10
 
 ### Changed
@@ -84,6 +98,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   remembered between visits.
 - Follows Wealthfolio's privacy mode, number format and gain/loss colours.
 
+[1.1.4]: https://github.com/qsnapper/wealthfolio-monthly-returns-addon/releases/tag/v1.1.4
 [1.1.3]: https://github.com/qsnapper/wealthfolio-monthly-returns-addon/releases/tag/v1.1.3
 [1.1.2]: https://github.com/qsnapper/wealthfolio-monthly-returns-addon/releases/tag/v1.1.2
 [1.1.1]: https://github.com/qsnapper/wealthfolio-monthly-returns-addon/releases/tag/v1.1.1

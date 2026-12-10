@@ -7,6 +7,8 @@ import {
   flowsShifted,
   hasGaps,
   monthDeposits,
+  priceGap,
+  weekdaysBetween,
   monthlyRows,
   toDayPoints,
   yearDeposits,
@@ -21,6 +23,8 @@ import {
 const TODAY = new Date(2030, 0, 1); // keeps every test month finished
 
 interface Day {
+  /** Value of the investments, without cash; leave out for "not reported". */
+  inv?: number;
   in?: number;
   out?: number;
   status?: AccountValuation["valueStatus"];
@@ -36,7 +40,19 @@ function day(date: string, value: number | undefined, d: Day = {}): AccountValua
     externalOutflowBase: d.out ?? 0,
     externalFlowSource: d.source ?? (d.in || d.out ? "CASH_AMOUNT" : "NO_FLOW"),
     valueStatus: d.status ?? "complete",
+    investmentMarketValueBase: d.inv,
   } as unknown as AccountValuation;
+}
+
+/** One valuation per calendar day from `from` to `to`, all invested, as Wealthfolio reports them. */
+function daily(from: string, to: string, valueOn: (date: string) => number, extra: (date: string) => Day = () => ({})) {
+  const out: AccountValuation[] = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
+    const date = new Date(t).toISOString().slice(0, 10);
+    const v = valueOn(date);
+    out.push(day(date, v, { inv: v, ...extra(date) }));
+  }
+  return out;
 }
 
 function months(days: AccountValuation[]): Record<string, MonthRow> {
@@ -363,5 +379,84 @@ describe("best and worst month", () => {
 
   test("aren't marked with too few months to compare", () => {
     assert.equal(extremes([0.01, 0.02]), null);
+  });
+});
+
+describe("prices Wealthfolio didn't update", () => {
+  /** A value that moves every day. */
+  const moving = (date: string) => 1000 + (Date.parse(date) - Date.parse("2019-01-01")) / 86_400_000;
+
+  // A fund priced once a month, on the 5th: in between, Wealthfolio carries
+  // the last price forward and still calls the value complete.
+  const monthly = (date: string) => {
+    const [y, m, d] = date.split("-").map(Number);
+    const months = (y - 2025) * 12 + m - 1 - (d < 5 ? 1 : 0);
+    return 1000 + 10 * months;
+  };
+
+  test("a month that ends on a price from weeks before has no gain or return", () => {
+    const m = months(daily("2025-01-01", "2025-04-30", monthly, (d) => (d === "2025-01-01" ? { in: 990 } : {})));
+    for (const month of ["2025-01", "2025-02", "2025-03", "2025-04"]) {
+      assert.equal(m[month].gain, null, month);
+      assert.equal(m[month].twr, null, month);
+      assert.ok(priceGap(m[month]) && hasGaps(m[month]), month);
+    }
+    assert.equal(m["2025-02"].staleSince, "2025-02-05");
+    assert.equal(m["2025-03"].openStaleSince, "2025-02-05");
+    // The values themselves are still Wealthfolio's.
+    close(m["2025-02"].close, 1010);
+  });
+
+  test("the month after a stretch with no prices has no gain either", () => {
+    // Prices stop on 7 October and start again on 4 March, as in a real history.
+    const value = (d: string) => (d < "2019-10-07" || d >= "2020-03-04" ? moving(d) : moving("2019-10-07"));
+    const m = months(daily("2019-09-01", "2020-03-31", value, (d) => (d === "2019-09-01" ? { in: 1000 } : {})));
+    assert.equal(m["2019-09"].staleSince, null);
+    assert.notEqual(m["2019-09"].gain, null);
+    for (const month of ["2019-10", "2019-11", "2019-12", "2020-01", "2020-02"]) {
+      assert.equal(m[month].staleSince, "2019-10-07", month);
+      assert.equal(m[month].gain, null, month); // not 0 €
+    }
+    assert.equal(m["2020-03"].staleSince, null);
+    assert.equal(m["2020-03"].openStaleSince, "2019-10-07");
+    assert.equal(m["2020-03"].gain, null); // not the whole five months' move
+    const rows = Object.values(m).filter((r) => r.year === 2020);
+    assert.equal(yearReturn(rows), null);
+    assert.equal(yearGain(rows), null);
+  });
+
+  test("a few days without a new price, like a market holiday, are fine", () => {
+    // Christmas: unchanged on the 24th, 25th, 26th and 31st.
+    const flat = new Set(["2025-12-24", "2025-12-25", "2025-12-26", "2025-12-31"]);
+    let v = 1000;
+    const m = months(
+      daily("2025-12-01", "2026-01-31", (d) => (flat.has(d) || [0, 6].includes(new Date(d).getUTCDay()) ? v : (v += 1)), (d) =>
+        d === "2025-12-01" ? { in: 1001 } : {},
+      ),
+    );
+    assert.equal(m["2025-12"].staleSince, null);
+    assert.equal(m["2026-01"].openStaleSince, null);
+    assert.notEqual(m["2026-01"].gain, null);
+  });
+
+  test("a gap in the middle of a month, with a fresh price at the end, is fine", () => {
+    const value = (d: string) => (d >= "2025-03-03" && d < "2025-03-17" ? moving("2025-03-03") : moving(d));
+    const m = months(daily("2025-02-01", "2025-03-31", value, (d) => (d === "2025-02-01" ? { in: 1000 } : {})));
+    assert.equal(m["2025-03"].staleSince, null);
+    assert.notEqual(m["2025-03"].gain, null);
+  });
+
+  test("cash, or a value with no investments figure, is never out of date", () => {
+    const cash = months(daily("2025-01-01", "2025-03-31", () => 500, () => ({ inv: 0 })));
+    assert.equal(cash["2025-02"].staleSince, null);
+    close(cash["2025-02"].gain, 0);
+    const unknown = months([day("2025-01-01", 100, { in: 100 }), day("2025-02-28", 100), day("2025-03-31", 100)]);
+    assert.equal(unknown["2025-03"].staleSince, null);
+  });
+
+  test("counts weekdays, not calendar days", () => {
+    assert.equal(weekdaysBetween("2025-02-07", "2025-02-10"), 1); // Friday to Monday
+    assert.equal(weekdaysBetween("2025-02-05", "2025-02-28"), 17);
+    assert.equal(weekdaysBetween("2025-02-28", "2025-02-28"), 0);
   });
 });
